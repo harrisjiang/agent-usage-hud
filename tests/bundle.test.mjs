@@ -1,0 +1,217 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+const PROJECT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, WCAG AA themes, and working standalone stdio binary', async () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-plugin-build-'));
+  execFileSync(process.execPath, ['scripts/build-and-deploy.mjs', `--out_dir=${outDir}`], {
+    cwd: PROJECT_DIR,
+    stdio: 'pipe',
+  });
+
+  const manifest = JSON.parse(fs.readFileSync(path.join(outDir, 'plugin.json'), 'utf8'));
+  assert.equal(manifest.name, 'usage-hud');
+  assert.equal(manifest.version, '2.0.0');
+  assert.equal(manifest.repository, 'https://github.com/harrisjiang/agent-usage-hud');
+  assert.equal(fs.existsSync(path.join(outDir, 'node_modules')), false);
+  assert.equal(fs.existsSync(path.join(outDir, 'bin', 'server.mjs')), true);
+  assert.equal(fs.existsSync(path.join(outDir, 'skills', 'usage-hud', 'SKILL.md')), true);
+  const deployedReadme = fs.readFileSync(path.join(outDir, 'README.md'), 'utf8');
+  assert.equal(deployedReadme.includes('/Users/'), false);
+  assert.equal(fs.existsSync(path.join(outDir, 'bin', 'usage-hud-bar')), true);
+  assert.equal(fs.existsSync(path.join(outDir, 'bin', 'hud-bar')), true);
+  const barSelfTestRaw = execFileSync(path.join(outDir, 'bin', 'usage-hud-bar'), ['--self_test_bar'], {
+    encoding: 'utf8',
+  });
+  const barSelf = JSON.parse(barSelfTestRaw.trim());
+  // Default Mini Mode: quota percentages ONLY (7D for enterprise, 5H+7D for dual-window)
+  assert.deepEqual(barSelf.mini, [
+    {
+      provider: 'gemini',
+      label: 'GEM',
+      metrics: [{ key: '7d', state: 'ok', text: '7D 22%' }],
+    },
+    {
+      provider: 'claude',
+      label: 'CLD',
+      metrics: [
+        { key: '5h', state: 'ok', text: '5H 12%' },
+        { key: '7d', state: 'warn', text: '7D 84%' },
+      ],
+    },
+    {
+      provider: 'codex',
+      label: 'CDX',
+      metrics: [
+        { key: '5h', state: 'ok', text: '5H 4%' },
+        { key: '7d', state: 'ok', text: '7D 9%' },
+      ],
+    },
+  ]);
+  // Expanded Long-Bar Mode: reveals all selected items + reset timers
+  assert.equal(barSelf.expanded[0].metrics.length, 3);
+  assert.equal(barSelf.expanded[0].metrics[0].text, '7D 22.1% · 3d12h');
+  assert.equal(barSelf.expanded[0].metrics[1].state, 'warn');
+  assert.equal(barSelf.expanded[0].metrics[2].state, 'crit');
+  assert.equal(barSelf.expanded[1].metrics.length, 3);
+  assert.equal(barSelf.expanded[1].metrics[2].state, 'warn');
+
+  const html = fs.readFileSync(path.join(outDir, 'dist', 'app.html'), 'utf8');
+  assert.ok(html.length > 1500 && html.length < 10 * 1024 * 1024);
+  assert.equal(/<script[^>]+src=/i.test(html), false);
+  assert.equal(/<link[^>]+href=["']https?:/i.test(html), false);
+  assert.match(html, /5H QUOTA/i);
+  assert.match(html, /7D QUOTA/i);
+  assert.match(html, /RESETS IN/i);
+  assert.match(html, /5M TPM LOAD/i);
+  assert.match(html, /缓冲/);
+  assert.match(html, /id="io-in-5h"/);
+  assert.match(html, /id="io-out-5h"/);
+  assert.match(html, /MAX CTX SESSION/);
+  assert.match(html, /ACTIVE SESSIONS/);
+  assert.match(html, /id="sessions-list"/);
+  assert.match(html, /id="minibar-toggles"/);
+  assert.match(html, /id="prov-gemini"/);
+  assert.match(html, /id="prov-claude"/);
+  assert.match(html, /id="prov-codex"/);
+  assert.match(html, /id="mb-expand-toggle"/);
+  assert.equal(/text-overflow:\s*ellipsis/i.test(html), false);
+
+  // Regression test: inline <script> must parse without $-pattern corruption and emit ui/initialize
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/i);
+  assert.ok(scriptMatch, 'Expected inline <script> tag');
+  const compiled = new vm.Script(scriptMatch[1], { filename: 'app-inline.js' });
+  const postedMessages = [];
+  const mockEl = () => ({
+    style: {},
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener() {},
+    textContent: '',
+    innerHTML: '',
+    value: '',
+    open: false,
+  });
+  const sandbox = {
+    console: { log() {}, debug() {}, warn() {}, error() {} },
+    setTimeout: (fn, ms) => (ms <= 50 ? setTimeout(fn, ms) : 1),
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    URL,
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    Promise,
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    requestAnimationFrame: () => 1,
+    window: {
+      innerWidth: 360,
+      parent: { postMessage: (msg) => postedMessages.push(msg) },
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    document: {
+      visibilityState: 'visible',
+      documentElement: {
+        style: { setProperty() {} },
+        setAttribute() {},
+        getAttribute: () => 'dark',
+        classList: { contains: () => true },
+        getBoundingClientRect: () => ({ height: 480 }),
+      },
+      body: {},
+      head: { appendChild() {} },
+      getElementById: () => mockEl(),
+      createElement: () => mockEl(),
+    },
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox.window;
+  compiled.runInNewContext(sandbox);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(postedMessages[0]?.method, 'ui/initialize');
+
+  const darkTheme = JSON.parse(fs.readFileSync(path.join(outDir, 'themes', 'prism-hud-dark.json'), 'utf8'));
+  const lightTheme = JSON.parse(fs.readFileSync(path.join(outDir, 'themes', 'prism-hud-light.json'), 'utf8'));
+  assert.equal(darkTheme.mode, 'dark');
+  assert.equal(lightTheme.mode, 'light');
+
+  // Verify --json CLI flag outputs snapshot JSON for macOS mini bar
+  const jsonOut = execFileSync(
+    process.execPath,
+    [
+      path.join(outDir, 'bin', 'server.mjs'),
+      '--json',
+      `--brain_dir=${outDir}`,
+      `--claude_dir=${outDir}`,
+      `--codex_dir=${outDir}`,
+      `--data_dir=${path.join(outDir, '.data')}`,
+    ],
+    { encoding: 'utf8' },
+  );
+  const parsedJson = JSON.parse(jsonOut);
+  assert.equal(parsedJson.config.planMode, 'enterprise');
+  assert.equal(parsedJson.config.miniBarExpanded, false);
+  assert.ok(parsedJson.providers.gemini);
+  assert.ok(parsedJson.providers.claude);
+  assert.ok(parsedJson.providers.codex);
+  assert.equal(typeof parsedJson.window7d.quotaPct, 'number');
+
+  // Verify --watch JSON-line mode responds to poll and update commands
+  const watchOut = execFileSync(
+    process.execPath,
+    [
+      path.join(outDir, 'bin', 'server.mjs'),
+      '--watch',
+      `--brain_dir=${outDir}`,
+      `--claude_dir=${outDir}`,
+      `--codex_dir=${outDir}`,
+      `--data_dir=${path.join(outDir, '.data')}`,
+    ],
+    {
+      input:
+        '{"id":1,"op":"poll"}\n{"id":2,"op":"update","args":{"lang":"zh","provider":"claude","activeProvider":"claude","miniBarItems":["5h","7d","tpm"],"miniBarExpanded":true,"miniBarShowReset":false}}\n',
+      encoding: 'utf8',
+    },
+  );
+  const watchLines = watchOut.trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(watchLines.length, 2);
+  assert.equal(watchLines[0].id, 1);
+  assert.equal(watchLines[1].data.config.lang, 'zh');
+  assert.equal(watchLines[1].data.activeProvider, 'claude');
+  assert.equal(watchLines[1].data.config.miniBarExpanded, true);
+  assert.deepEqual(watchLines[1].data.config.providers.claude.miniBarItems, ['5h', '7d', 'tpm']);
+  assert.equal(watchLines[1].data.config.miniBarShowReset, false);
+
+  // Verify bundled bin/server.mjs runs over real stdio with zero node_modules
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [
+      path.join(outDir, 'bin', 'server.mjs'),
+      `--brain_dir=${outDir}`,
+      `--claude_dir=${outDir}`,
+      `--codex_dir=${outDir}`,
+      `--data_dir=${path.join(outDir, '.data')}`,
+      `--app_html=${path.join(outDir, 'dist', 'app.html')}`,
+    ],
+  });
+  const client = new Client({ name: 'bundle-smoke', version: '1.0.0' });
+  await client.connect(transport);
+  const res = await client.callTool({ name: 'open_usage_hud', arguments: {} });
+  assert.equal(res.structuredContent.window5h.quotaPct, 0);
+  const resource = await client.readResource({ uri: 'ui://usage-hud/app.html' });
+  assert.equal(resource.contents[0].mimeType, 'text/html;profile=mcp-app');
+  await client.close();
+});

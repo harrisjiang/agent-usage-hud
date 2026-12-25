@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "hud": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/bin/server.mjs",
+        "--data_dir=${PLUGIN_DATA}",
+        "--app_html=${PLUGIN_ROOT}/dist/app.html"
+      ]
+    }
+  }
+}

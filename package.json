@@ -1,0 +1,51 @@
+{
+  "name": "agent-usage-hud",
+  "version": "2.0.0",
+  "description": "Tri-provider token quota & context telemetry HUD + native macOS status bar for Gemini (Antigravity), Claude Code, and OpenAI Codex.",
+  "license": "MIT",
+  "author": {
+    "name": "harrisjiang",
+    "url": "https://github.com/harrisjiang"
+  },
+  "homepage": "https://github.com/harrisjiang/agent-usage-hud#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harrisjiang/agent-usage-hud.git"
+  },
+  "bugs": {
+    "url": "https://github.com/harrisjiang/agent-usage-hud/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "mcp",
+    "mcp-apps",
+    "gemini",
+    "claude-code",
+    "codex",
+    "token-usage",
+    "telemetry",
+    "macos-menubar"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build": "node scripts/build-and-deploy.mjs",
+    "deploy": "node scripts/build-and-deploy.mjs",
+    "bar:start": "$HOME/.gemini/config/plugins/usage-hud/bin/hud-bar start",
+    "bar:stop": "$HOME/.gemini/config/plugins/usage-hud/bin/hud-bar stop",
+    "bar:restart": "$HOME/.gemini/config/plugins/usage-hud/bin/hud-bar restart",
+    "bar:status": "$HOME/.gemini/config/plugins/usage-hud/bin/hud-bar status"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "1.7.4",
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "esbuild": "*"
+  }
+}

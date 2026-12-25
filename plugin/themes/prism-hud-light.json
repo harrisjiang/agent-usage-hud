@@ -1,0 +1,29 @@
+{
+  "id": "prism-hud-light",
+  "label": "Prism HUD",
+  "mode": "light",
+  "seeds": {
+    "background": "#f6f7f9",
+    "foreground": "#0f172a",
+    "primary": "#1e293b",
+    "primaryForeground": "#f8fafc",
+    "codeForeground": "#334155",
+    "sidebar": "#eef1f5",
+    "card": "#ffffff",
+    "homeGlow": "#47556912",
+    "border": "#0f172a17",
+    "cardBorder": "#0f172a14",
+    "link": "#1e40af",
+    "success": "#0369a1",
+    "warning": "#9a6700",
+    "error": "#b91c1c"
+  },
+  "syntax": {
+    "comment": "#5b697a",
+    "keyword": "#0f172a",
+    "string": "#1e40af",
+    "function": "#1e293b",
+    "number": "#334155",
+    "className": "#475569"
+  }
+}

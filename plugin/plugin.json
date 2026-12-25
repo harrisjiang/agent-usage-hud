@@ -1,0 +1,18 @@
+{
+  "name": "usage-hud",
+  "displayName": "Usage HUD",
+  "version": "2.0.0",
+  "description": "Tri-provider token quota, throughput, and context-window telemetry HUD for Gemini (Antigravity), Claude Code, and OpenAI Codex, with an expandable macOS bottom status bar and Prism HUD themes (EN/ZH).",
+  "author": {
+    "name": "harrisjiang",
+    "url": "https://github.com/harrisjiang"
+  },
+  "homepage": "https://github.com/harrisjiang/agent-usage-hud",
+  "repository": "https://github.com/harrisjiang/agent-usage-hud",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Usage HUD to check Gemini, Claude, and Codex token quotas and reset countdowns",
+    "打开 Usage HUD 查看 Gemini、Claude 与 Codex 当前 Token 额度占比和会话上下文",
+    "Open Usage HUD on the Claude tab and check active session context sizes"
+  ]
+}

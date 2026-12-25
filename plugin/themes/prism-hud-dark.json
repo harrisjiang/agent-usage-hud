@@ -1,0 +1,29 @@
+{
+  "id": "prism-hud-dark",
+  "label": "Prism HUD",
+  "mode": "dark",
+  "seeds": {
+    "background": "#0a0d12",
+    "foreground": "#e2e8f0",
+    "primary": "#cbd5e1",
+    "primaryForeground": "#090c10",
+    "codeForeground": "#94a3b8",
+    "sidebar": "#07090d",
+    "card": "#10151d",
+    "homeGlow": "#94a3b814",
+    "border": "#e2e8f014",
+    "cardBorder": "#e2e8f012",
+    "link": "#93c5fd",
+    "success": "#7dd3fc",
+    "warning": "#d4a359",
+    "error": "#e06c75"
+  },
+  "syntax": {
+    "comment": "#6e7f94",
+    "keyword": "#cbd5e1",
+    "string": "#93c5fd",
+    "function": "#e2e8f0",
+    "number": "#b4c6db",
+    "className": "#94a3b8"
+  }
+}
