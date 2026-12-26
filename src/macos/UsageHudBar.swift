@@ -321,6 +321,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private var webView: WKWebView?
+    private var loadedHtmlMtime: Date?
 
     private var childProcess: Process?
     private var stdinHandle: FileHandle?
@@ -492,8 +493,18 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
         popover.delegate = self
     }
 
+    private func currentHtmlMtime() -> Date? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: appHtmlPath) else {
+            return nil
+        }
+        return attrs[.modificationDate] as? Date
+    }
+
     private func ensureWebViewController() -> NSViewController {
         if let vc = popover.contentViewController {
+            if let mtime = currentHtmlMtime(), mtime != loadedHtmlMtime {
+                reloadWebViewHtml()
+            }
             return vc
         }
         let config = WKWebViewConfiguration()
@@ -535,6 +546,7 @@ final class AppController: NSObject, NSApplicationDelegate, WKScriptMessageHandl
     private func reloadWebViewHtml() {
         guard let wv = webView else { return }
         guard var html = try? String(contentsOfFile: appHtmlPath, encoding: .utf8) else { return }
+        loadedHtmlMtime = currentHtmlMtime()
         let safeJson = latestSnapshotJson.replacingOccurrences(of: "</script", with: "<\\/script")
         let initScript = "<script id=\"hud-init\">window.__INITIAL_HUD_SNAPSHOT__=\(safeJson);</script>"
         if let range = html.range(of: "</head>") {

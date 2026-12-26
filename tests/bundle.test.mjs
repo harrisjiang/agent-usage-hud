@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -273,4 +273,21 @@ test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, W
   const resource = await client.readResource({ uri: 'ui://usage-hud/app.html' });
   assert.equal(resource.contents[0].mimeType, 'text/html;profile=mcp-app');
   await client.close();
+
+  // Verify hud-bar status & stop detect running usage-hud-bar processes even when hud-bar.pid is missing
+  const fakeBarProc = spawn(
+    process.execPath,
+    ['-e', 'setTimeout(() => {}, 15000)', path.join(outDir, 'bin', 'usage-hud-bar')],
+    { stdio: 'ignore' },
+  );
+  try {
+    fs.rmSync(path.join(outDir, '.data', 'hud-bar.pid'), { force: true });
+    const statusOut = execFileSync(path.join(outDir, 'bin', 'hud-bar'), ['status'], {
+      encoding: 'utf8',
+    });
+    assert.match(statusOut, /running/i);
+    assert.match(statusOut, new RegExp(String(fakeBarProc.pid)));
+  } finally {
+    fakeBarProc.kill('SIGTERM');
+  }
 });
