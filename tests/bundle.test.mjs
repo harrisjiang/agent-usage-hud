@@ -86,6 +86,12 @@ test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, W
   assert.match(html, /id="mb-expand-toggle"/);
   assert.equal(/text-overflow:\s*ellipsis/i.test(html), false);
 
+  const provTabRuleMatch = html.match(/\.prov-tab\s*\{([^}]*)\}/);
+  assert.ok(provTabRuleMatch, 'Expected .prov-tab CSS rule');
+  assert.match(provTabRuleMatch[1], /flex-wrap:\s*nowrap/);
+  assert.match(provTabRuleMatch[1], /white-space:\s*nowrap/);
+  assert.equal(/flex-wrap:\s*wrap/.test(provTabRuleMatch[1]), false);
+
   // Regression test: inline <script> must parse without $-pattern corruption and emit ui/initialize
   const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/i);
   assert.ok(scriptMatch, 'Expected inline <script> tag');
@@ -99,6 +105,35 @@ test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, W
     innerHTML: '',
     value: '',
     open: false,
+  });
+  const elementsById = new Map();
+  const getEl = (id) => {
+    if (!elementsById.has(id)) elementsById.set(id, mockEl());
+    return elementsById.get(id);
+  };
+  const emptyWin = {
+    quotaPct: 0,
+    effectiveTokens: 0,
+    rawTotalTokens: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheHitRate: 0,
+    turns: 0,
+    tpm: 0,
+    nextReleaseInSec: null,
+  };
+  const makeProvSnap = (p5, p7) => ({
+    window5m: emptyWin,
+    window1h: emptyWin,
+    window5h: { ...emptyWin, quotaPct: p5 },
+    window24h: emptyWin,
+    window7d: { ...emptyWin, quotaPct: p7 },
+    activeSession: { contextWindowTokens: 0, turns: 0, title: '—', modelLabel: '—' },
+    activeSessions: [],
+    activeSessionSummary: { totalActive: 0, warnCount: 0, critCount: 0 },
+    byModel7d: [],
+    byType5h: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
   });
   const sandbox = {
     console: { log() {}, debug() {}, warn() {}, error() {} },
@@ -118,6 +153,28 @@ test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, W
     requestAnimationFrame: () => 1,
     window: {
       innerWidth: 360,
+      __INITIAL_HUD_SNAPSHOT__: {
+        generatedAt: new Date().toISOString(),
+        activeProvider: 'claude',
+        providers: {
+          gemini: makeProvSnap(0, 37),
+          claude: makeProvSnap(0, 5.5),
+          codex: makeProvSnap(0, 0),
+        },
+        ...makeProvSnap(0, 5.5),
+        config: {
+          lang: 'en',
+          activeProvider: 'claude',
+          enabledProviders: ['gemini', 'claude', 'codex'],
+          miniBarExpanded: false,
+          miniBarShowReset: true,
+          providers: {
+            gemini: { planMode: 'enterprise', miniBarItems: ['7d', 'ctx', 'tpm'] },
+            claude: { planMode: 'consumer', miniBarItems: ['5h', '7d', 'ctx'] },
+            codex: { planMode: 'consumer', miniBarItems: ['5h', '7d', 'ctx'] },
+          },
+        },
+      },
       parent: { postMessage: (msg) => postedMessages.push(msg) },
       addEventListener() {},
       removeEventListener() {},
@@ -133,7 +190,7 @@ test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, W
       },
       body: {},
       head: { appendChild() {} },
-      getElementById: () => mockEl(),
+      getElementById: (id) => getEl(id),
       createElement: () => mockEl(),
     },
   };
@@ -142,6 +199,8 @@ test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, W
   compiled.runInNewContext(sandbox);
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(postedMessages[0]?.method, 'ui/initialize');
+  assert.equal(getEl('meta-claude').innerHTML, '0%<span class="meta-sep">·</span>6%');
+  assert.equal(/\s·\s/.test(getEl('meta-claude').innerHTML), false);
 
   const darkTheme = JSON.parse(fs.readFileSync(path.join(outDir, 'themes', 'prism-hud-dark.json'), 'utf8'));
   const lightTheme = JSON.parse(fs.readFileSync(path.join(outDir, 'themes', 'prism-hud-light.json'), 'utf8'));

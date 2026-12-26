@@ -338,7 +338,7 @@ function renderProviderTabs() {
       $('meta-' + pid).textContent = `7D ${p7}%`;
     } else {
       const p5 = Math.round(Number(pSnap.window5h?.quotaPct) || 0);
-      $('meta-' + pid).textContent = `${p5}% · ${p7}%`;
+      $('meta-' + pid).innerHTML = `${p5}%<span class="meta-sep">·</span>${p7}%`;
     }
   }
 }
