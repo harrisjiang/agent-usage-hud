@@ -30,6 +30,8 @@ On macOS, the plugin ships a compiled `AppKit` + `WebKit` bottom status bar mana
 ~/.gemini/config/plugins/usage-hud/bin/hud-bar start
 ~/.gemini/config/plugins/usage-hud/bin/hud-bar restart
 ~/.gemini/config/plugins/usage-hud/bin/hud-bar stop
+~/.gemini/config/plugins/usage-hud/bin/hud-bar enable-autostart
+~/.gemini/config/plugins/usage-hud/bin/hud-bar disable-autostart
 ```
 
 - **Mini Mode (default)**: Displays compact quota percentages (`GEM`, `CLD`, `CDX`) with per-metric status lights (`ice` / `warn` / `crit`).

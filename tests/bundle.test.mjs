@@ -287,6 +287,34 @@ test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, W
     });
     assert.match(statusOut, /running/i);
     assert.match(statusOut, new RegExp(String(fakeBarProc.pid)));
+
+    const testAgentsDir = path.join(outDir, 'LaunchAgents');
+    const testEnv = {
+      ...process.env,
+      USAGE_HUD_LAUNCH_AGENTS_DIR: testAgentsDir,
+      USAGE_HUD_SKIP_LAUNCHCTL: '1',
+    };
+    const enableOut = execFileSync(path.join(outDir, 'bin', 'hud-bar'), ['enable-autostart'], {
+      encoding: 'utf8',
+      env: testEnv,
+    });
+    assert.match(enableOut, /enabled/i);
+    const plistPath = path.join(testAgentsDir, 'com.usage-hud.bar.plist');
+    assert.equal(fs.existsSync(plistPath), true);
+    execFileSync('/usr/bin/plutil', ['-lint', plistPath], { stdio: 'pipe' });
+
+    const statusWithAuto = execFileSync(path.join(outDir, 'bin', 'hud-bar'), ['status'], {
+      encoding: 'utf8',
+      env: testEnv,
+    });
+    assert.match(statusWithAuto, /autostart:\s*enabled/i);
+
+    const disableOut = execFileSync(path.join(outDir, 'bin', 'hud-bar'), ['disable-autostart'], {
+      encoding: 'utf8',
+      env: testEnv,
+    });
+    assert.match(disableOut, /disabled/i);
+    assert.equal(fs.existsSync(plistPath), false);
   } finally {
     fakeBarProc.kill('SIGTERM');
   }

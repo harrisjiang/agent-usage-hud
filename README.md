@@ -55,10 +55,12 @@ npm run deploy
 ### Managing the macOS Floating Status Bar
 
 ```bash
-npm run bar:start     # Start floating bottom bar daemon
-npm run bar:status    # Check running PID
-npm run bar:restart   # Restart after deploying updates
-npm run bar:stop      # Stop daemon
+npm run bar:start         # Start floating bottom bar daemon
+npm run bar:status        # Check running PID & autostart state
+npm run bar:restart       # Restart after deploying updates
+npm run bar:stop          # Stop daemon
+npm run bar:autostart:on  # Enable macOS login auto-start (LaunchAgent) & start immediately
+npm run bar:autostart:off # Disable macOS login auto-start
 ```
 
 ### CLI JSON Snapshot
@@ -131,7 +133,7 @@ npm run deploy
 ```
 
 - **打开面板**：在 Antigravity 右侧面板点击 `+ → Usage HUD`，或直接对 Agent 说「打开 Usage HUD 查看当前 Token 额度占比和会话上下文」。
-- **macOS 底部迷你状态条**：运行 `npm run bar:start` 启动；默认以极简模式显示三平台核心配额百分比，点击右侧 `◂` 可向左展开完整监控项，点击 `GEM` / `CLD` / `CDX` 直接跳转对应详情页，右键可自定义显示指标与停靠位置。
+- **macOS 底部迷你状态条**：运行 `npm run bar:start` 启动（或运行 `npm run bar:autostart:on` 开启开机自启并立即启动）；默认以极简模式显示三平台核心配额百分比，点击右侧 `◂` 可向左展开完整监控项，点击 `GEM` / `CLD` / `CDX` 直接跳转对应详情页，右键可自定义显示指标与停靠位置。
 - **一键校准与中英切换**：展开面板底部 **Calibration & Parameters（校准与参数设置）** 抽屉即可切换 `EN / 中文`，或输入官方页面当前百分比一键反推个人真实额度上限。
 
 ---

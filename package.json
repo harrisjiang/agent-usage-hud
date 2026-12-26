@@ -38,7 +38,9 @@
     "bar:start": "$HOME/.gemini/config/plugins/usage-hud/bin/hud-bar start",
     "bar:stop": "$HOME/.gemini/config/plugins/usage-hud/bin/hud-bar stop",
     "bar:restart": "$HOME/.gemini/config/plugins/usage-hud/bin/hud-bar restart",
-    "bar:status": "$HOME/.gemini/config/plugins/usage-hud/bin/hud-bar status"
+    "bar:status": "$HOME/.gemini/config/plugins/usage-hud/bin/hud-bar status",
+    "bar:autostart:on": "$HOME/.gemini/config/plugins/usage-hud/bin/hud-bar enable-autostart",
+    "bar:autostart:off": "$HOME/.gemini/config/plugins/usage-hud/bin/hud-bar disable-autostart"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "1.7.4",

@@ -137,7 +137,7 @@ async function main() {
     '',
     '- **Side Pane**: Click `+` in the right pane header → **Usage HUD**',
     '- **Global View**: Click **Usage HUD** in the left sidebar',
-    '- **macOS Mini Bar**: `~/.gemini/config/plugins/usage-hud/bin/hud-bar {start|stop|restart|status}`',
+    '- **macOS Mini Bar**: `~/.gemini/config/plugins/usage-hud/bin/hud-bar {start|stop|restart|status|enable-autostart|disable-autostart}`',
     '- **Source Repo**: https://github.com/harrisjiang/agent-usage-hud',
     '',
   ].join('\n');
