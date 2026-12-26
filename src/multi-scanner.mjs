@@ -7,10 +7,12 @@ export function createMultiProviderScanner({
   brainDir,
   summariesDbPath,
   claudeDir,
+  claudeJsonPath,
+  claudeDesktopDir,
   codexDir,
 }) {
   const geminiScanner = createUsageScanner({ brainDir, summariesDbPath });
-  const claudeScanner = createClaudeScanner({ claudeDir });
+  const claudeScanner = createClaudeScanner({ claudeDir, claudeJsonPath, claudeDesktopDir });
   const codexScanner = createCodexScanner({ codexDir });
 
   function scan(config = {}, nowMs = Date.now()) {

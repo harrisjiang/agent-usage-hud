@@ -26,11 +26,12 @@ All three scanners emit a unified `ProviderSnapshot` structure (`window5m`, `win
 - **Model families**: `neon`, `carbon`, `helium`, `hydrogen`, `other`.
 - **Default plan**: `enterprise` (`7D` rolling window default cap `250M`, context thresholds warn `>= 220k`, crit `>= 340k`).
 
-### 2.2 Claude Code (`src/providers/claude-scanner.mjs`)
-- **Default root**: `~/.claude`
+### 2.2 Claude Code & Claude Desktop (`src/providers/claude-scanner.mjs`)
+- **Default roots**: `~/.claude`, `~/.claude.json`, and `~/Library/Application Support/Claude/plan-usage-history.json`
 - **Sources**:
   - `projects/**/*.jsonl` (excluding `/subagents/` files and `isSidechain === true` from active session lists while preserving their quota tokens)
   - `sessions/*.json` (`sessionId -> name` enrichment, combined with `custom-title` / `agent-name` records)
+  - Official server plan utilization snapshots from `~/Library/Application Support/Claude/plan-usage-history.json` (`fh` / `sd` covering Claude Desktop Chats, Cowork, and Claude Code) and `~/.claude.json` (`cachedUsageUtilization.utilization.{five_hour,seven_day}` with `resets_at`), plus incremental local Claude Code turns recorded after the latest snapshot timestamp.
 - **Streaming deduplication**: Claude writes multiple streaming `type: "assistant"` lines sharing one `message.id`; the scanner keeps only the final occurrence per `message.id` so tokens are never overcounted.
 - **Token mapping**:
   - `freshInputTokens = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0)`
