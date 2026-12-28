@@ -11,7 +11,7 @@ English | [中文说明](#中文说明)
 - **Tri-Provider Local Telemetry (`GEMINI` · `CLAUDE` · `CODEX`)**
   - **Gemini (Antigravity)**: Scans `~/.gemini/antigravity/brain/*/transcript.jsonl` + `conversation_summaries.db` (official sidebar titles, subagent filtering, instant `/compact` checkpoint drop, 7D rolling quota & 5m live TPM).
   - **Claude Code & Claude Desktop**: Scans `~/.claude/projects/**/*.jsonl` + `~/.claude/sessions/*.json` (`message.id` streaming deduplication, `5H + 7D` windows, `custom-title`, 7d API-equivalent cost, `compact_boundary` detection), and merges official server plan utilization from `~/Library/Application Support/Claude/plan-usage-history.json` & `~/.claude.json` (`cachedUsageUtilization`) plus post-snapshot local deltas.
-  - **OpenAI Codex**: Scans `~/.codex/state_5.sqlite` + `sessions/` & `archived_sessions/` (`rate_limits.primary/secondary` official server `%` + `resets_at` with local `5H + 7D` fallback, `cached_input_tokens` deduplication).
+  - **OpenAI Codex**: Scans `~/.codex/state_5.sqlite` + `sessions/` & `archived_sessions/` (`rate_limits.primary/secondary` official server `%` + `resets_at` with local `5H + 7D` fallback, `cached_input_tokens` deduplication), and queries the local `codex app-server` (`account/rateLimits/read`, 90s cached) for Enterprise `Monthly Remaining %` + credit balance (`individualLimit`).
 - **Two-Stage Native macOS Bottom Status Bar (`usage-hud-bar`)**
   - **Mini Mode (Default)**: Ultra-compact quota percentages only (`GEM ●7D 22% │ CLD ●5H 12% ●7D 18% │ CDX ●5H 4% ●7D 8% │ ◂`) with independent status dots (`ice` / `warn` / `crit`).
   - **Expanded Long-Bar Mode**: Click `◂` to expand leftward in place and reveal per-provider metrics (`5h`, `7d`, `ctx`, `tpm`, `24h`, `hit`, and reset countdowns).

@@ -53,7 +53,10 @@ All three scanners emit a unified `ProviderSnapshot` structure (`window5m`, `win
     - `freshInputTokens = Math.max(0, (last.input_tokens || 0) - cacheReadTokens) + (last.cache_write_input_tokens || 0)`
     - `outputTokens = last.output_tokens || 0`
     - `contextWindowTokens = last.input_tokens || 0` (`contextRef: 258_400`, warn `>= 160k`, crit `>= 220k`)
-- **Official rate-limit override**: When recent `rate_limits` events report numeric `primary.used_percent` / `resets_at` (`5h`) or `secondary.used_percent` / `resets_at` (`7d`), the HUD surfaces official server percentages (`official: true`) and falls back to local weighted token budgets when absent.
+- **Official rate-limit & Enterprise Monthly Quota override**:
+  - Queries the official local `codex app-server` (`account/rateLimits/read`, cached in `${PLUGIN_DATA}/codex-rate-limits.json` with a 90s TTL, without reading `~/.codex/auth.json`) alongside rollout `rate_limits` events.
+  - When Enterprise `individualLimit` (`monthlyQuota`) is present, surfaces official monthly used `%` (`MO 4%` in outer status bars/tabs) and `Monthly Remaining %` + exact credit balance (`used / limit credits` and `resetsAt`) inside the Codex detail view.
+  - When `primary.used_percent` (`5h`) or `secondary.used_percent` (`7d`) are present, overrides `window5h` / `window7d` (`official: true`) and falls back to local weighted token budgets when absent.
 
 ---
 

@@ -1127,9 +1127,17 @@ func buildSingleProviderSegments(
 
     let pct7 = (w7["quotaPct"] as? NSNumber)?.doubleValue ?? 0.0
     let pct5 = (w5["quotaPct"] as? NSNumber)?.doubleValue ?? 0.0
+    let monthly = pSnap["monthlyQuota"] as? [String: Any]
 
-    // Default Mini Mode: quota percentages ONLY (7D for enterprise; 5H + 7D for dual-window)
+    // Default Mini Mode: quota percentages ONLY (MO for monthly allowance; 7D for enterprise; 5H + 7D for dual-window)
     if !isExpanded {
+        if let mq = monthly {
+            let moPct = (mq["usedPct"] as? NSNumber)?.doubleValue ?? 0.0
+            let moInt = (mq["usedPctInt"] as? NSNumber)?.intValue ?? Int(moPct.rounded())
+            let stMo = moPct >= 95.0 ? "crit" : (moPct >= 80.0 ? "warn" : "ok")
+            let dotMo = stMo == "crit" ? colorCrit : (stMo == "warn" ? colorWarn : colorIce)
+            return [BarSegment(key: "mo", state: stMo, dotColor: dotMo, text: "MO \(moInt)%")]
+        }
         var mini: [BarSegment] = []
         if !isEnt {
             let st5 = pct5 >= 95.0 ? "crit" : (pct5 >= 80.0 ? "warn" : "ok")
@@ -1170,7 +1178,22 @@ func buildSingleProviderSegments(
     }
 
     var built: [BarSegment] = []
+    var addedMo = false
     for key in items {
+        if let mq = monthly, (key == "5h" || key == "7d") {
+            if !addedMo {
+                addedMo = true
+                let moPct = (mq["usedPct"] as? NSNumber)?.doubleValue ?? 0.0
+                let st = moPct >= 95.0 ? "crit" : (moPct >= 80.0 ? "warn" : "ok")
+                let dot = st == "crit" ? colorCrit : (st == "warn" ? colorWarn : colorIce)
+                let rstMo = fmtCountdownGlobal(mq["nextReleaseInSec"], elapsed: elapsed, isZh: isZh)
+                let txt = showReset
+                    ? String(format: "MO %.1f%% · %@", moPct, rstMo)
+                    : String(format: "MO %.1f%%", moPct)
+                built.append(BarSegment(key: "mo", state: st, dotColor: dot, text: txt))
+            }
+            continue
+        }
         switch key {
         case "5h":
             let st = pct5 >= 95.0 ? "crit" : (pct5 >= 80.0 ? "warn" : "ok")
@@ -1344,9 +1367,49 @@ if CommandLine.arguments.contains("--self_test_bar") {
         }
     }
 
+    let monthlyCodexProviders: [String: Any] = [
+        "codex": [
+            "warnCtx": 160_000.0,
+            "critCtx": 220_000.0,
+            "window5h": ["quotaPct": 2.5, "nextReleaseInSec": 5400],
+            "window7d": ["quotaPct": 7.0, "nextReleaseInSec": 432000],
+            "window5m": ["tpm": 10_000.0],
+            "activeSession": ["contextWindowTokens": 95_000.0],
+            "monthlyQuota": [
+                "official": true,
+                "usedPct": 4.5,
+                "usedPctInt": 4,
+                "remainingPct": 96,
+                "nextReleaseInSec": 345600,
+            ],
+        ],
+    ]
+    let monthlyMiniSnap: [String: Any] = [
+        "providers": monthlyCodexProviders,
+        "config": [
+            "lang": "en",
+            "enabledProviders": ["codex"],
+            "miniBarExpanded": false,
+            "miniBarShowReset": true,
+            "providers": provCfgMock,
+        ],
+    ]
+    let monthlyExpSnap: [String: Any] = [
+        "providers": monthlyCodexProviders,
+        "config": [
+            "lang": "en",
+            "enabledProviders": ["codex"],
+            "miniBarExpanded": true,
+            "miniBarShowReset": true,
+            "providers": provCfgMock,
+        ],
+    ]
+
     let result: [String: Any] = [
         "mini": serializeBlocks(buildProviderBlocks(snap: miniSnap, elapsed: 0.0)),
         "expanded": serializeBlocks(buildProviderBlocks(snap: expSnap, elapsed: 0.0)),
+        "monthlyMini": serializeBlocks(buildProviderBlocks(snap: monthlyMiniSnap, elapsed: 0.0)),
+        "monthlyExpanded": serializeBlocks(buildProviderBlocks(snap: monthlyExpSnap, elapsed: 0.0)),
     ]
     if let data = try? JSONSerialization.data(withJSONObject: result),
        let out = String(data: data, encoding: .utf8)

@@ -34,6 +34,7 @@ export function aggregateProviderSnapshot({
   critCtx = 185_000,
   official5h = null,
   official7d = null,
+  monthlyQuota = null,
   costUsd7d = null,
   meta = {},
 }) {
@@ -326,6 +327,7 @@ export function aggregateProviderSnapshot({
     critCtx,
     cacheWeight,
     costUsd7d: typeof costUsd7d === 'number' ? Math.round(costUsd7d * 100) / 100 : null,
+    monthlyQuota: monthlyQuota || null,
     meta,
     window5m,
     window1h,

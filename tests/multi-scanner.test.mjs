@@ -407,3 +407,87 @@ test('reads Claude Desktop plan-usage-history.json and .claude.json cachedUsageU
   assert.equal(snapExpired5h.window7d.official, true);
   assert.equal(snapExpired5h.window7d.quotaPct, 24.2);
 });
+
+test('fetches Codex Enterprise monthly individualLimit via app-server RPC, caches in dataDir, and exposes usedPct + remainingPct', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-codex-monthly-'));
+  const brainDir = path.join(root, 'brain');
+  const claudeDir = path.join(root, 'claude');
+  const codexDir = path.join(root, 'codex');
+  const dataDir = path.join(root, 'data');
+  fs.mkdirSync(codexDir, { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  const nowMs = Date.parse('2026-12-28T00:00:00Z');
+  const resetsAtSec = Math.floor((nowMs + 4 * 86400_000) / 1000); // +345600s
+
+  // Create a lightweight mock `codex` executable handling `app-server` JSON-RPC over stdio
+  const mockCodexBin = path.join(root, 'mock-codex.mjs');
+  const counterFile = path.join(root, 'rpc-calls.txt');
+  fs.writeFileSync(
+    mockCodexBin,
+    [
+      `#!${process.execPath}`,
+      `import fs from 'node:fs';`,
+      `import readline from 'node:readline';`,
+      `fs.appendFileSync(${JSON.stringify(counterFile)}, '1\\n');`,
+      `const rl = readline.createInterface({ input: process.stdin });`,
+      `rl.on('line', (line) => {`,
+      `  const msg = JSON.parse(line);`,
+      `  if (msg.method === 'initialize') {`,
+      `    process.stdout.write(JSON.stringify({ id: msg.id, result: { userAgent: 'mock' } }) + '\\n');`,
+      `  } else if (msg.method === 'account/rateLimits/read') {`,
+      `    process.stdout.write(JSON.stringify({`,
+      `      id: msg.id,`,
+      `      result: {`,
+      `        rateLimits: {`,
+      `          limitId: 'codex',`,
+      `          primary: null,`,
+      `          secondary: null,`,
+      `          individualLimit: {`,
+      `            unit: 'credit',`,
+      `            limit: '18750',`,
+      `            used: '834.566176',`,
+      `            remainingPercent: 96,`,
+      `            resetsAt: ${resetsAtSec}`,
+      `          },`,
+      `          planType: 'enterprise'`,
+      `        }`,
+      `      }`,
+      `    }) + '\\n');`,
+      `  }`,
+      `});`,
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+
+  const multi = createMultiProviderScanner({
+    brainDir,
+    claudeDir,
+    codexDir,
+    dataDir,
+    codexAppServerBin: mockCodexBin,
+  });
+
+  await multi.refresh(nowMs);
+  const cfg = createCalibrationStore({ dataDir }).load();
+  const snap = multi.scan(cfg, nowMs);
+  const mq = snap.providers.codex.monthlyQuota;
+
+  assert.ok(mq, 'Expected monthlyQuota on codex snapshot');
+  assert.equal(mq.official, true);
+  assert.equal(mq.unit, 'credit');
+  assert.equal(mq.limit, 18750);
+  assert.equal(mq.used, 834.6);
+  assert.equal(mq.usedPct, 4.5);
+  assert.equal(mq.usedPctInt, 4);
+  assert.equal(mq.remainingPct, 96);
+  assert.equal(mq.nextReleaseInSec, 345600);
+  assert.equal(mq.resetCalibrated, true);
+
+  // Cache file lives in dataDir (keeping codexDir untouched!) and prevents redundant RPC within TTL
+  assert.equal(fs.existsSync(path.join(dataDir, 'codex-rate-limits.json')), true);
+  assert.equal(fs.readdirSync(codexDir).length, 0);
+  await multi.refresh(nowMs + 10_000);
+  const callLines = fs.readFileSync(counterFile, 'utf8').trim().split('\n');
+  assert.equal(callLines.length, 1);
+});

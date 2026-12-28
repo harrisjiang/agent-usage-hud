@@ -10,10 +10,24 @@ export function createMultiProviderScanner({
   claudeJsonPath,
   claudeDesktopDir,
   codexDir,
+  dataDir,
+  codexAppServerBin,
 }) {
   const geminiScanner = createUsageScanner({ brainDir, summariesDbPath });
   const claudeScanner = createClaudeScanner({ claudeDir, claudeJsonPath, claudeDesktopDir });
-  const codexScanner = createCodexScanner({ codexDir });
+  const codexScanner = createCodexScanner({
+    codexDir,
+    dataDir,
+    appServerBin: codexAppServerBin,
+  });
+
+  async function refresh(nowMs = Date.now()) {
+    await codexScanner.refresh(nowMs);
+  }
+
+  function hasFreshExternalCache(nowMs = Date.now()) {
+    return codexScanner.hasFreshCache(nowMs);
+  }
 
   function scan(config = {}, nowMs = Date.now()) {
     const activeProvider = PROVIDER_IDS.includes(config.activeProvider)
@@ -39,5 +53,5 @@ export function createMultiProviderScanner({
     };
   }
 
-  return { scan };
+  return { scan, refresh, hasFreshExternalCache };
 }

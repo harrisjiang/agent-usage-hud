@@ -31,6 +31,8 @@ const I18N = {
     q5hEnt: 'MAX SESSION CTX',
     q7d: '7D QUOTA',
     q7dEnt: '7D PERSONAL CAP',
+    qMonthly: 'MONTHLY QUOTA',
+    q7dLocal: '7D LOCAL QUOTA',
     cal: 'CAL',
     official: 'OFFICIAL',
     est: 'REF',
@@ -59,9 +61,12 @@ const I18N = {
     arcsTitle: 'QUOTA & RATE LOAD',
     arcsSub: '5-Hour & 7-Day Rolling Windows',
     arcsSubEnt: '7-Day Cap & 5m TPM Load',
+    arcsSubMonthly: 'Monthly Allowance & 7-Day Rolling Window',
+    arcsSubMonthlyEnt: 'Monthly Allowance & 5m TPM Load',
     arc5h: '5H WINDOW',
     arc5hEnt: '5M TPM LOAD',
     arc7d: '7D WEEKLY CAP',
+    arcMonthly: 'MONTHLY ALLOWANCE',
     compTitle: '5H TOKEN COMPOSITION',
     compTitleEnt: '24H TOKEN COMPOSITION',
     rawPrefix: 'RAW',
@@ -110,6 +115,10 @@ const I18N = {
     remPct: (p) => `${p}% LEFT`,
     overPct: (p) => `+${p}% OVER`,
     cost7dSuffix: (usd) => ` · $${usd.toFixed(2)} eq`,
+    monthlyDetail: (remPct, usedStr, limStr, unit) =>
+      limStr
+        ? `Monthly Remaining ${remPct}% · ${usedStr} / ${limStr} ${unit === 'credit' ? 'credits' : unit}`
+        : `Monthly Remaining ${remPct}%`,
     errNeedCalInput: 'Enter at least one percentage or reset duration.',
     errMinibarMin: 'Keep at least one metric enabled for this provider.',
     errProvMin: 'Keep at least one provider visible in the mini bar.',
@@ -126,6 +135,8 @@ const I18N = {
     q5hEnt: '最大会话上下文',
     q7d: '7D 限额',
     q7dEnt: '7D 单人周上限',
+    qMonthly: '月度配额',
+    q7dLocal: '近 7D 本地配额',
     cal: '已校准',
     official: '官方直读',
     est: '参考值',
@@ -154,9 +165,12 @@ const I18N = {
     arcsTitle: '额度与速率负载',
     arcsSub: '5 小时与 7 天窗口',
     arcsSubEnt: '7 天周上限与 5m 速率负载',
+    arcsSubMonthly: '月度总额度与近 7 天窗口',
+    arcsSubMonthlyEnt: '月度总额度与 5m 速率负载',
     arc5h: '5 小时窗口',
     arc5hEnt: '5M 速率负载',
     arc7d: '7 天周上限',
+    arcMonthly: '月度总额度',
     compTitle: '近 5H TOKEN 构成',
     compTitleEnt: '近 24H TOKEN 构成',
     rawPrefix: '原始吞吐',
@@ -205,6 +219,10 @@ const I18N = {
     remPct: (p) => `剩余 ${p}%`,
     overPct: (p) => `超额 +${p}%`,
     cost7dSuffix: (usd) => ` · 等价 $${usd.toFixed(2)}`,
+    monthlyDetail: (remPct, usedStr, limStr, unit) =>
+      limStr
+        ? `月度剩余 ${remPct}% · ${usedStr} / ${limStr} ${unit === 'credit' ? '点' : unit}`
+        : `月度剩余 ${remPct}%`,
     errNeedCalInput: '请至少填写一项百分比或重置剩余时间',
     errMinibarMin: '当前模型在长条模式下至少需保留一项指标',
     errProvMin: '迷你状态栏至少需要启用一个模型来源',
@@ -257,6 +275,15 @@ function fmtTokens(n) {
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
   if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`;
   return String(Math.round(v));
+}
+
+function fmtCommaNumber(n, decimals = 0) {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return null;
+  const fixed = decimals > 0 ? num.toFixed(decimals) : String(Math.round(num));
+  const [intPart, decPart] = fixed.split('.');
+  const withCommas = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return decPart !== undefined ? `${withCommas}.${decPart}` : withCommas;
 }
 
 function getProviderSnap(data, pid = currentProvider) {
@@ -317,7 +344,8 @@ function computeProviderSeverityColor(pSnap, pCfg) {
   const isEnt = pCfg?.planMode === 'enterprise';
   const pct7 = Number(pSnap.window7d?.quotaPct) || 0;
   const pct5 = Number(pSnap.window5h?.quotaPct) || 0;
-  const maxPct = isEnt ? pct7 : Math.max(pct5, pct7);
+  const moPct = pSnap.monthlyQuota ? Number(pSnap.monthlyQuota.usedPct) || 0 : null;
+  const maxPct = moPct !== null ? moPct : isEnt ? pct7 : Math.max(pct5, pct7);
   const ctx = Number(pSnap.activeSession?.contextWindowTokens) || 0;
   const warnCtx = pSnap.warnCtx || 220_000;
   const critCtx = pSnap.critCtx || 340_000;
@@ -333,6 +361,14 @@ function renderProviderTabs() {
     const pCfg = getProviderConfig(latestData, pid);
     if (!pSnap) continue;
     $('dot-' + pid).style.background = computeProviderSeverityColor(pSnap, pCfg);
+    if (pSnap.monthlyQuota) {
+      const moInt =
+        typeof pSnap.monthlyQuota.usedPctInt === 'number'
+          ? pSnap.monthlyQuota.usedPctInt
+          : Math.round(Number(pSnap.monthlyQuota.usedPct) || 0);
+      $('meta-' + pid).textContent = `MO ${moInt}%`;
+      continue;
+    }
     const p7 = Math.round(Number(pSnap.window7d?.quotaPct) || 0);
     if (pCfg?.planMode === 'enterprise') {
       $('meta-' + pid).textContent = `7D ${p7}%`;
@@ -368,6 +404,7 @@ function applyStaticLabels() {
   const pCfg = getProviderConfig(latestData, currentProvider);
   const pSnap = getProviderSnap(latestData, currentProvider);
   const isEnt = pCfg?.planMode === 'enterprise';
+  const hasMonthly = Boolean(pSnap?.monthlyQuota);
   const warnTokStr = fmtTokens(pSnap?.warnCtx || 220_000);
   const pTitle = PROVIDER_NAMES[currentProvider] || 'GEMINI';
 
@@ -378,8 +415,8 @@ function applyStaticLabels() {
   $('mode-pro').classList.toggle('active', !isEnt);
 
   $('lbl-brand').textContent = dict.brand;
-  $('lbl-5h-title').textContent = isEnt ? dict.q5hEnt : dict.q5h;
-  $('lbl-7d-title').textContent = isEnt ? dict.q7dEnt : dict.q7d;
+  $('lbl-5h-title').textContent = isEnt ? dict.q5hEnt : hasMonthly ? dict.q7dLocal : dict.q5h;
+  $('lbl-7d-title').textContent = hasMonthly ? dict.qMonthly : isEnt ? dict.q7dEnt : dict.q7d;
   $('lbl-cache').textContent = isEnt ? dict.cacheLabelEnt : dict.cacheLabel;
   $('lbl-ctx').textContent = isEnt ? dict.ctxLabelEnt : dict.ctxLabel;
   $('lbl-model').textContent = dict.modelLabel;
@@ -387,7 +424,13 @@ function applyStaticLabels() {
   $('lbl-sessions-title').textContent = dict.sessionsTitle;
   $('lbl-sessions-sub').textContent = dict.sessionsSub(warnTokStr);
   $('lbl-arcs-title').textContent = dict.arcsTitle;
-  $('lbl-arcs-sub').textContent = isEnt ? dict.arcsSubEnt : dict.arcsSub;
+  $('lbl-arcs-sub').textContent = hasMonthly
+    ? isEnt
+      ? dict.arcsSubMonthlyEnt
+      : dict.arcsSubMonthly
+    : isEnt
+      ? dict.arcsSubEnt
+      : dict.arcsSub;
   $('lbl-comp-title').textContent = isEnt ? dict.compTitleEnt : dict.compTitle;
   $('lbl-dist-title').textContent = dict.distTitle;
   $('lbl-cal-title').textContent = dict.calTitle;
@@ -578,19 +621,31 @@ function updateLiveCountdowns() {
   if (!pSnap) return;
   const elapsedSec = Math.max(0, (Date.now() - lastSyncClientMs) / 1000);
   const isEnt = pCfg?.planMode === 'enterprise';
+  const mq = pSnap.monthlyQuota || null;
 
-  $('reset-7d').textContent = formatCountdown(pSnap.window7d?.nextReleaseInSec, elapsedSec, 'reset');
+  if (mq) {
+    $('reset-7d').textContent = formatCountdown(mq.nextReleaseInSec, elapsedSec, 'reset');
+    renderGaugeBox(
+      $('ring-7d-cell'),
+      t().arcMonthly,
+      { quotaPct: mq.usedPct, nextReleaseInSec: mq.nextReleaseInSec },
+      elapsedSec,
+    );
+  } else {
+    $('reset-7d').textContent = formatCountdown(pSnap.window7d?.nextReleaseInSec, elapsedSec, 'reset');
+    renderGaugeBox($('ring-7d-cell'), t().arc7d, pSnap.window7d, elapsedSec);
+  }
+
   if (isEnt) {
     const sessTurns = pSnap.activeSession?.turns || 0;
     $('reset-5h').textContent = `${shortModelName(pSnap.activeSession?.modelLabel)} · ${sessTurns} ${t().turnsUnit}`;
-  } else {
-    $('reset-5h').textContent = formatCountdown(pSnap.window5h?.nextReleaseInSec, elapsedSec, 'reset');
-  }
-  renderGaugeBox($('ring-7d-cell'), t().arc7d, pSnap.window7d, elapsedSec);
-  if (isEnt) {
     const w5m = pSnap.window5m || { tpm: 0, turns: 0 };
     renderTpmGaugeBox($('ring-5h-cell'), t().arc5hEnt, w5m.tpm, w5m.turns);
+  } else if (mq) {
+    $('reset-5h').textContent = formatCountdown(pSnap.window7d?.nextReleaseInSec, elapsedSec, 'slide');
+    renderGaugeBox($('ring-5h-cell'), t().arc7d, pSnap.window7d, elapsedSec);
   } else {
+    $('reset-5h').textContent = formatCountdown(pSnap.window5h?.nextReleaseInSec, elapsedSec, 'reset');
     renderGaugeBox($('ring-5h-cell'), t().arc5h, pSnap.window5h, elapsedSec);
   }
 }
@@ -646,19 +701,34 @@ function renderSnapshot(data, fromFreshSync = true) {
   const ts = data.generatedAt ? new Date(data.generatedAt) : new Date();
   $('updated-at').textContent = `${dict.syncPrefix} ${ts.toLocaleTimeString('en-GB', { hour12: false })}`;
 
-  // 7d quota card
-  const pct7 = Number(window7d.quotaPct) || 0;
-  $('pct-7d').textContent = `${pct7.toFixed(1)}%`;
-  $('pct-7d').style.color = pct7 >= 80 ? barColor(pct7) : 'var(--ink)';
-  $('bar-7d').style.width = `${Math.max(0, Math.min(100, pct7))}%`;
-  $('bar-7d').style.backgroundColor = barColor(pct7);
-  $('badge-7d').textContent = window7d.official ? dict.official : window7d.calibrated ? dict.cal : dict.est;
-  $('badge-7d').className = window7d.official || window7d.calibrated ? 'tag cal' : 'tag';
-  const costStr =
-    typeof pSnap.costUsd7d === 'number' && pSnap.costUsd7d > 0 ? dict.cost7dSuffix(pSnap.costUsd7d) : '';
-  $('used-7d').textContent = `${fmtTokens(window7d.effectiveTokens)} / ${fmtTokens(window7d.limitTokens)}${costStr}`;
+  // Top primary quota card: Monthly Quota (when present) vs 7D Quota
+  const mq = pSnap.monthlyQuota || null;
+  if (mq) {
+    const moPct = Number(mq.usedPct) || 0;
+    const remInt = Math.round(Number(mq.remainingPct) || Math.max(0, 100 - moPct));
+    const usedStr = mq.used !== null && mq.used !== undefined ? fmtCommaNumber(mq.used, 1) : null;
+    const limStr = mq.limit !== null && mq.limit !== undefined ? fmtCommaNumber(mq.limit, 0) : null;
+    $('pct-7d').textContent = `${moPct.toFixed(1)}%`;
+    $('pct-7d').style.color = moPct >= 80 ? barColor(moPct) : 'var(--ink)';
+    $('bar-7d').style.width = `${Math.max(0, Math.min(100, moPct))}%`;
+    $('bar-7d').style.backgroundColor = barColor(moPct);
+    $('badge-7d').textContent = dict.official;
+    $('badge-7d').className = 'tag cal';
+    $('used-7d').textContent = dict.monthlyDetail(remInt, usedStr, limStr, mq.unit || 'credit');
+  } else {
+    const pct7 = Number(window7d.quotaPct) || 0;
+    $('pct-7d').textContent = `${pct7.toFixed(1)}%`;
+    $('pct-7d').style.color = pct7 >= 80 ? barColor(pct7) : 'var(--ink)';
+    $('bar-7d').style.width = `${Math.max(0, Math.min(100, pct7))}%`;
+    $('bar-7d').style.backgroundColor = barColor(pct7);
+    $('badge-7d').textContent = window7d.official ? dict.official : window7d.calibrated ? dict.cal : dict.est;
+    $('badge-7d').className = window7d.official || window7d.calibrated ? 'tag cal' : 'tag';
+    const costStr =
+      typeof pSnap.costUsd7d === 'number' && pSnap.costUsd7d > 0 ? dict.cost7dSuffix(pSnap.costUsd7d) : '';
+    $('used-7d').textContent = `${fmtTokens(window7d.effectiveTokens)} / ${fmtTokens(window7d.limitTokens)}${costStr}`;
+  }
 
-  // 5h card: 7D+CTX mode vs 5H+7D mode
+  // Second card: MAX SESSION CTX (in 7D+CTX mode), 7D LOCAL QUOTA (when Monthly is active in dual mode), or 5H QUOTA
   const isEnt = pCfg?.planMode === 'enterprise';
   if (isEnt) {
     const ctxVal = activeSession?.contextWindowTokens || 0;
@@ -683,6 +753,15 @@ function renderSnapshot(data, fromFreshSync = true) {
     }
     const w1 = pSnap.window1h || { totalPromptTokens: 0, turns: 0 };
     $('used-5h').textContent = dict.burst1h(fmtTokens(w1.totalPromptTokens || 0), w1.turns || 0);
+  } else if (mq) {
+    const pct7Local = Number(window7d.quotaPct) || 0;
+    $('pct-5h').textContent = `${pct7Local.toFixed(1)}%`;
+    $('pct-5h').style.color = pct7Local >= 80 ? barColor(pct7Local) : 'var(--ink)';
+    $('bar-5h').style.width = `${Math.max(0, Math.min(100, pct7Local))}%`;
+    $('bar-5h').style.backgroundColor = barColor(pct7Local);
+    $('badge-5h').textContent = window7d.calibrated ? dict.cal : dict.est;
+    $('badge-5h').className = window7d.calibrated ? 'tag cal' : 'tag';
+    $('used-5h').textContent = `${fmtTokens(window7d.effectiveTokens)} / ${fmtTokens(window7d.limitTokens)}`;
   } else {
     const pct5 = Number(window5h.quotaPct) || 0;
     $('pct-5h').textContent = `${pct5.toFixed(1)}%`;

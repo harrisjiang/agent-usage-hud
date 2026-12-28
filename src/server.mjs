@@ -40,6 +40,10 @@ function formatSecShort(sec) {
 
 function formatProviderBrief(label, pSnap, pCfg = {}) {
   if (!pSnap) return `${label}: —`;
+  if (pSnap.monthlyQuota) {
+    const mq = pSnap.monthlyQuota;
+    return `${label} MO ${mq.usedPct}% (${mq.remainingPct}% left, ${formatSecShort(mq.nextReleaseInSec)}) · CTX ${formatCompactTokens(pSnap.activeSession.contextWindowTokens)}`;
+  }
   if (pCfg.planMode === 'enterprise') {
     return `${label} 7d ${pSnap.window7d.quotaPct}% (${formatSecShort(pSnap.window7d.nextReleaseInSec)}) · CTX ${formatCompactTokens(pSnap.activeSession.contextWindowTokens)}`;
   }
@@ -110,7 +114,13 @@ export function createHudMcpServer({
   dataDir,
   appHtmlPath,
 }) {
-  const scanner = createMultiProviderScanner({ brainDir, summariesDbPath, claudeDir, codexDir });
+  const scanner = createMultiProviderScanner({
+    brainDir,
+    summariesDbPath,
+    claudeDir,
+    codexDir,
+    dataDir,
+  });
   const calibrationStore = createCalibrationStore({ dataDir });
 
   const server = new Server(
@@ -118,7 +128,8 @@ export function createHudMcpServer({
     { capabilities: { tools: {}, resources: {} } },
   );
 
-  function buildResult(warning = null) {
+  async function buildResult(warning = null) {
+    await scanner.refresh();
     const config = calibrationStore.load();
     const snap = scanner.scan(config);
     const structuredContent = {
@@ -149,7 +160,7 @@ export function createHudMcpServer({
       throw new Error(`Unknown resource URI: ${req.params.uri}`);
     }
     const rawHtml = fs.readFileSync(appHtmlPath, 'utf8');
-    const initialData = buildResult(null).structuredContent;
+    const initialData = (await buildResult(null)).structuredContent;
     const safeJson = JSON.stringify(initialData).replace(/</g, '\\u003c');
     const bootstrapTag = `<script id="hud-init">window.__INITIAL_HUD_SNAPSHOT__=${safeJson};</script>`;
     const html = rawHtml.includes('</head>')
@@ -247,19 +258,20 @@ export function createHudMcpServer({
       if (PROVIDER_IDS.includes(args.provider)) {
         calibrationStore.update({ activeProvider: args.provider });
       }
-      return buildResult(null);
+      return await buildResult(null);
     }
 
     if (name === 'poll_usage') {
-      return buildResult(null);
+      return await buildResult(null);
     }
 
     if (name === 'update_calibration') {
+      await scanner.refresh();
       const baseCfg = calibrationStore.load();
       const previewCfg = buildPreviewConfig(baseCfg, args);
       const preSnap = scanner.scan(previewCfg);
       const { warning } = calibrationStore.update(args, extractUsageByProvider(preSnap));
-      return buildResult(warning);
+      return await buildResult(warning);
     }
 
     throw new Error(`Unknown tool: ${name}`);
@@ -306,8 +318,9 @@ if (process.argv[1] && safeRealpath(process.argv[1]) === safeRealpath(currentFil
     path.join(path.dirname(currentFile), '..', 'dist', 'app.html');
 
   if (process.argv.includes('--json')) {
-    const scanner = createMultiProviderScanner({ brainDir, claudeDir, codexDir });
+    const scanner = createMultiProviderScanner({ brainDir, claudeDir, codexDir, dataDir });
     const store = createCalibrationStore({ dataDir });
+    await scanner.refresh();
     const cfg = store.load();
     const snap = scanner.scan(cfg);
     process.stdout.write(`${JSON.stringify({ ...snap, config: cfg, warning: null })}\n`);
@@ -315,17 +328,24 @@ if (process.argv[1] && safeRealpath(process.argv[1]) === safeRealpath(currentFil
   }
 
   if (process.argv.includes('--watch')) {
-    const scanner = createMultiProviderScanner({ brainDir, claudeDir, codexDir });
+    const scanner = createMultiProviderScanner({ brainDir, claudeDir, codexDir, dataDir });
     const store = createCalibrationStore({ dataDir });
     const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-    rl.on('line', (line) => {
+    let initialized = false;
+    for await (const line of rl) {
       const trimmed = line.trim();
-      if (!trimmed) return;
+      if (!trimmed) continue;
       let msg;
       try {
         msg = JSON.parse(trimmed);
       } catch {
-        return;
+        continue;
+      }
+      if (!initialized) {
+        initialized = true;
+        await scanner.refresh();
+      } else if (!scanner.hasFreshExternalCache()) {
+        void scanner.refresh();
       }
       let warning = null;
       if (msg.op === 'update' && msg.args && typeof msg.args === 'object') {
@@ -340,8 +360,8 @@ if (process.argv[1] && safeRealpath(process.argv[1]) === safeRealpath(currentFil
       process.stdout.write(
         `${JSON.stringify({ id: msg.id ?? null, data: { ...snap, config: cfg, warning } })}\n`,
       );
-    });
-    rl.on('close', () => process.exit(0));
+    }
+    process.exit(0);
   } else {
     const srv = createHudMcpServer({ brainDir, claudeDir, codexDir, dataDir, appHtmlPath });
     const transport = new StdioServerTransport();

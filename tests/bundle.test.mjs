@@ -64,6 +64,24 @@ test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, W
   assert.equal(barSelf.expanded[0].metrics[2].state, 'crit');
   assert.equal(barSelf.expanded[1].metrics.length, 3);
   assert.equal(barSelf.expanded[1].metrics[2].state, 'warn');
+  // Codex Enterprise monthlyQuota: Option B shows MO 4% in mini bar and MO 4.5% · 4d00h in expanded bar
+  assert.deepEqual(barSelf.monthlyMini, [
+    {
+      provider: 'codex',
+      label: 'CDX',
+      metrics: [{ key: 'mo', state: 'ok', text: 'MO 4%' }],
+    },
+  ]);
+  assert.deepEqual(barSelf.monthlyExpanded, [
+    {
+      provider: 'codex',
+      label: 'CDX',
+      metrics: [
+        { key: 'mo', state: 'ok', text: 'MO 4.5% · 4d00h' },
+        { key: 'ctx', state: 'ok', text: 'CTX 95.0k' },
+      ],
+    },
+  ]);
 
   const html = fs.readFileSync(path.join(outDir, 'dist', 'app.html'), 'utf8');
   assert.ok(html.length > 1500 && html.length < 10 * 1024 * 1024);
@@ -155,16 +173,29 @@ test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, W
       innerWidth: 360,
       __INITIAL_HUD_SNAPSHOT__: {
         generatedAt: new Date().toISOString(),
-        activeProvider: 'claude',
+        activeProvider: 'codex',
         providers: {
           gemini: makeProvSnap(0, 37),
           claude: makeProvSnap(0, 5.5),
-          codex: makeProvSnap(0, 0),
+          codex: {
+            ...makeProvSnap(2.5, 7.0),
+            monthlyQuota: {
+              official: true,
+              unit: 'credit',
+              used: 834.6,
+              limit: 18750,
+              usedPct: 4.5,
+              usedPctInt: 4,
+              remainingPct: 96,
+              nextReleaseInSec: 345600,
+              resetCalibrated: true,
+            },
+          },
         },
-        ...makeProvSnap(0, 5.5),
+        ...makeProvSnap(2.5, 7.0),
         config: {
           lang: 'en',
-          activeProvider: 'claude',
+          activeProvider: 'codex',
           enabledProviders: ['gemini', 'claude', 'codex'],
           miniBarExpanded: false,
           miniBarShowReset: true,
@@ -201,6 +232,9 @@ test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, W
   assert.equal(postedMessages[0]?.method, 'ui/initialize');
   assert.equal(getEl('meta-claude').innerHTML, '0%<span class="meta-sep">·</span>6%');
   assert.equal(/\s·\s/.test(getEl('meta-claude').innerHTML), false);
+  assert.equal(getEl('meta-codex').textContent, 'MO 4%');
+  assert.match(getEl('used-7d').textContent, /Monthly Remaining 96%/);
+  assert.match(getEl('used-7d').textContent, /834\.6\s*\/\s*18,750\s*credits/);
 
   const darkTheme = JSON.parse(fs.readFileSync(path.join(outDir, 'themes', 'prism-hud-dark.json'), 'utf8'));
   const lightTheme = JSON.parse(fs.readFileSync(path.join(outDir, 'themes', 'prism-hud-light.json'), 'utf8'));
