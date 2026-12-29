@@ -96,6 +96,10 @@ const I18N = {
     inpRst5: '5h Reset In (e.g. 2h 15m)',
     inpRst7: '7d Reset In (e.g. 4d 6h)',
     btnCalibrate: 'Calibrate Current Tab',
+    inpExhausted: '429 Exhausted Error (Optional)',
+    inpExhaustedPh: 'Paste 429 JSON / quotaResetTimeStamp or leave blank',
+    btnExhausted: 'Mark 7D Exhausted',
+    sincePrefix: (s) => ` · since ${s}`,
     inpLim5: '5h Ceiling (Tokens)',
     inpLim7: '7d Ceiling (Tokens)',
     inpCw: 'Cache Weight (0–1)',
@@ -123,6 +127,7 @@ const I18N = {
     errMinibarMin: 'Keep at least one metric enabled for this provider.',
     errProvMin: 'Keep at least one provider visible in the mini bar.',
     okCalibrated: 'Calibration saved.',
+    okExhausted: 'Marked exhausted & calibrated ceiling.',
     okManual: 'Parameters saved.',
     okReset: 'Defaults restored.',
   },
@@ -200,6 +205,10 @@ const I18N = {
     inpRst5: '5h 多久后重置 (如 2h 15m)',
     inpRst7: '7d 多久后重置 (如 4d 6h)',
     btnCalibrate: '校准当前模型',
+    inpExhausted: '429 耗尽报错信息（可选）',
+    inpExhaustedPh: '粘贴 429 JSON / quotaResetTimeStamp 或留空',
+    btnExhausted: '标记 7D 已耗尽并校准',
+    sincePrefix: (s) => ` · 自 ${s}`,
     inpLim5: '手动 5h 上限',
     inpLim7: '手动 7d 上限',
     inpCw: '缓存折算权重 (0–1)',
@@ -227,6 +236,7 @@ const I18N = {
     errMinibarMin: '当前模型在长条模式下至少需保留一项指标',
     errProvMin: '迷你状态栏至少需要启用一个模型来源',
     okCalibrated: '已完成校准并持久化保存',
+    okExhausted: '已标记耗尽并自动校准上限与重置周期',
     okManual: '已保存手动参数',
     okReset: '已恢复默认参数',
   },
@@ -451,6 +461,9 @@ function applyStaticLabels() {
   $('lbl-inp-rst5').textContent = dict.inpRst5;
   $('lbl-inp-rst7').textContent = dict.inpRst7;
   $('btn-calibrate').textContent = dict.btnCalibrate;
+  $('lbl-inp-exhausted').textContent = dict.inpExhausted;
+  $('inp-exhausted-err').placeholder = dict.inpExhaustedPh;
+  $('btn-exhausted').textContent = dict.btnExhausted;
   $('lbl-inp-lim5').textContent = dict.inpLim5;
   $('lbl-inp-lim7').textContent = dict.inpLim7;
   $('lbl-inp-cw').textContent = dict.inpCw;
@@ -725,7 +738,13 @@ function renderSnapshot(data, fromFreshSync = true) {
     $('badge-7d').className = window7d.official || window7d.calibrated ? 'tag cal' : 'tag';
     const costStr =
       typeof pSnap.costUsd7d === 'number' && pSnap.costUsd7d > 0 ? dict.cost7dSuffix(pSnap.costUsd7d) : '';
-    $('used-7d').textContent = `${fmtTokens(window7d.effectiveTokens)} / ${fmtTokens(window7d.limitTokens)}${costStr}`;
+    let sinceStr = '';
+    if (window7d.cycleStartAt) {
+      const sd = new Date(window7d.cycleStartAt);
+      const label = `${sd.getMonth() + 1}/${sd.getDate()} ${String(sd.getHours()).padStart(2, '0')}:${String(sd.getMinutes()).padStart(2, '0')}`;
+      sinceStr = dict.sincePrefix(label);
+    }
+    $('used-7d').textContent = `${fmtTokens(window7d.effectiveTokens)} / ${fmtTokens(window7d.limitTokens)}${costStr}${sinceStr}`;
   }
 
   // Second card: MAX SESSION CTX (in 7D+CTX mode), 7D LOCAL QUOTA (when Monthly is active in dual mode), or 5H QUOTA
@@ -1063,6 +1082,18 @@ $('btn-calibrate').addEventListener('click', () => {
   if (r5) payload.resetIn5h = r5;
   if (r7) payload.resetIn7d = r7;
   submitCalibration(payload, dict.okCalibrated);
+});
+
+$('btn-exhausted').addEventListener('click', () => {
+  const errText = $('inp-exhausted-err').value.trim();
+  const payload = {
+    lang: currentLang,
+    provider: currentProvider,
+    markExhausted: true,
+    ...(errText ? { exhaustedErrorText: errText } : {}),
+  };
+  submitCalibration(payload, t().okExhausted);
+  $('inp-exhausted-err').value = '';
 });
 
 $('btn-save-manual').addEventListener('click', () => {

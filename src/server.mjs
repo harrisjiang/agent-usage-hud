@@ -12,7 +12,11 @@ import {
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import { createMultiProviderScanner } from './multi-scanner.mjs';
-import { createCalibrationStore, PROVIDER_IDS } from './calibration-store.mjs';
+import {
+  createCalibrationStore,
+  PROVIDER_IDS,
+  parseQuotaExhaustedError,
+} from './calibration-store.mjs';
 
 export const APP_URI = 'ui://usage-hud/app.html';
 
@@ -241,6 +245,9 @@ export function createHudMcpServer({
             limit7d: { type: 'number' },
             cacheWeight: { type: 'number' },
             modelWeights: { type: 'object' },
+            cycleStart7dMs: { type: 'number' },
+            markExhausted: { type: 'boolean' },
+            exhaustedErrorText: { type: 'string' },
             resetDefaults: { type: 'boolean' },
           },
           additionalProperties: true,
@@ -269,8 +276,31 @@ export function createHudMcpServer({
       await scanner.refresh();
       const baseCfg = calibrationStore.load();
       const previewCfg = buildPreviewConfig(baseCfg, args);
+      const targetPid = PROVIDER_IDS.includes(args.provider)
+        ? args.provider
+        : PROVIDER_IDS.includes(args.activeProvider)
+          ? args.activeProvider
+          : baseCfg.activeProvider || 'gemini';
+      let patchArgs = args;
+      if (args.markExhausted && typeof args.exhaustedErrorText === 'string') {
+        const parsed = parseQuotaExhaustedError(args.exhaustedErrorText);
+        if (parsed.exhaustedAtMs) {
+          const histCfg = {
+            ...previewCfg,
+            providers: {
+              ...previewCfg.providers,
+              [targetPid]: { ...previewCfg.providers[targetPid], cycleStart7dMs: null, resetAt7dMs: null },
+            },
+          };
+          const histSnap = scanner.scan(histCfg, parsed.exhaustedAtMs);
+          const eff7 = histSnap.providers?.[targetPid]?.window7d?.effectiveTokens || 0;
+          if (eff7 > 0) {
+            patchArgs = { ...args, exhaustedEffective7d: eff7 };
+          }
+        }
+      }
       const preSnap = scanner.scan(previewCfg);
-      const { warning } = calibrationStore.update(args, extractUsageByProvider(preSnap));
+      const { warning } = calibrationStore.update(patchArgs, extractUsageByProvider(preSnap));
       return await buildResult(warning);
     }
 

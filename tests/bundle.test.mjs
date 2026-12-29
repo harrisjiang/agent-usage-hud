@@ -102,6 +102,8 @@ test('builds self-contained plugin bundle with valid manifest, CSP-clean HTML, W
   assert.match(html, /id="prov-claude"/);
   assert.match(html, /id="prov-codex"/);
   assert.match(html, /id="mb-expand-toggle"/);
+  assert.match(html, /id="inp-exhausted-err"/);
+  assert.match(html, /id="btn-exhausted"/);
   assert.equal(/text-overflow:\s*ellipsis/i.test(html), false);
 
   const provTabRuleMatch = html.match(/\.prov-tab\s*\{([^}]*)\}/);

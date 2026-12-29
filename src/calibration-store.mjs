@@ -13,6 +13,7 @@ export const DEFAULT_PROVIDER_CONFIGS = Object.freeze({
     calibrated7d: false,
     resetAt5hMs: null,
     resetAt7dMs: null,
+    cycleStart7dMs: null,
     cacheWeight: 0.1,
     miniBarItems: Object.freeze(['7d', 'ctx', 'tpm']),
     modelWeights: Object.freeze({
@@ -31,6 +32,7 @@ export const DEFAULT_PROVIDER_CONFIGS = Object.freeze({
     calibrated7d: false,
     resetAt5hMs: null,
     resetAt7dMs: null,
+    cycleStart7dMs: null,
     cacheWeight: 0.1,
     miniBarItems: Object.freeze(['5h', '7d', 'ctx']),
     modelWeights: Object.freeze({
@@ -48,6 +50,7 @@ export const DEFAULT_PROVIDER_CONFIGS = Object.freeze({
     calibrated7d: false,
     resetAt5hMs: null,
     resetAt7dMs: null,
+    cycleStart7dMs: null,
     cacheWeight: 0.1,
     miniBarItems: Object.freeze(['5h', '7d', 'ctx']),
     modelWeights: Object.freeze({
@@ -82,6 +85,7 @@ function cloneProviderDefault(pid) {
     calibrated7d: def.calibrated7d,
     resetAt5hMs: def.resetAt5hMs,
     resetAt7dMs: def.resetAt7dMs,
+    cycleStart7dMs: def.cycleStart7dMs ?? null,
     cacheWeight: def.cacheWeight,
     miniBarItems: [...def.miniBarItems],
     modelWeights: { ...def.modelWeights },
@@ -105,6 +109,7 @@ function withActiveAliases(state) {
     calibrated7d: activeCfg.calibrated7d,
     resetAt5hMs: activeCfg.resetAt5hMs,
     resetAt7dMs: activeCfg.resetAt7dMs,
+    cycleStart7dMs: activeCfg.cycleStart7dMs ?? null,
     cacheWeight: activeCfg.cacheWeight,
     miniBarItems: [...activeCfg.miniBarItems],
     modelWeights: { ...activeCfg.modelWeights },
@@ -172,6 +177,47 @@ export function parseDurationToMs(input) {
   return matched && totalMs > 0 ? Math.round(totalMs) : null;
 }
 
+export function parseQuotaExhaustedError(rawText, nowMs = Date.now()) {
+  if (typeof rawText !== 'string' || !rawText.trim()) {
+    return { exhaustedAtMs: null, resetAtMs: null };
+  }
+  const text = rawText.trim();
+  let exhaustedAtMs = null;
+  let resetAtMs = null;
+
+  // Optional HTTP Date header (exact timestamp when 429 happened)
+  const dateHeaderMatch = /"Date"\s*:\s*\[\s*"([^"]+)"\s*\]|^Date:\s*(.+)$/im.exec(text);
+  const rawDateStr = dateHeaderMatch ? (dateHeaderMatch[1] || dateHeaderMatch[2] || '').trim() : '';
+  if (rawDateStr) {
+    const parsedDate = Date.parse(rawDateStr);
+    if (Number.isFinite(parsedDate)) exhaustedAtMs = parsedDate;
+  }
+
+  // Exact ISO timestamp from Google RPC / JSON
+  const tsMatch = /"quotaResetTimeStamp"\s*:\s*"([^"]+)"|"resets_at"\s*:\s*"([^"]+)"/i.exec(text);
+  const rawTs = tsMatch ? tsMatch[1] || tsMatch[2] : '';
+  if (rawTs) {
+    const parsedTs = Date.parse(rawTs);
+    if (Number.isFinite(parsedTs)) resetAtMs = parsedTs;
+  }
+
+  // Relative delay fallback (quotaResetDelay, retryDelay, or "Resets in ...")
+  if (resetAtMs === null) {
+    const delayMatch =
+      /"quotaResetDelay"\s*:\s*"([^"]+)"|"retryDelay"\s*:\s*"([^"]+)"|resets?\s+in\s+([0-9dhms.\s]+)/i.exec(
+        text,
+      );
+    const rawDelay = delayMatch ? delayMatch[1] || delayMatch[2] || delayMatch[3] : '';
+    const durMs = rawDelay ? parseDurationToMs(rawDelay) : null;
+    if (durMs && durMs > 0) {
+      const anchorMs = exhaustedAtMs !== null ? exhaustedAtMs : nowMs;
+      resetAtMs = anchorMs + durMs;
+    }
+  }
+
+  return { exhaustedAtMs, resetAtMs };
+}
+
 function sanitizePositiveInt(val, fallback) {
   const num = Number(val);
   return Number.isFinite(num) && num > 0 ? Math.round(num) : fallback;
@@ -205,6 +251,13 @@ function sanitizeProviderEntry(pid, rawEntry) {
     rawEntry.resetAt7dMs > 0
   ) {
     base.resetAt7dMs = Math.round(rawEntry.resetAt7dMs);
+  }
+  if (
+    typeof rawEntry.cycleStart7dMs === 'number' &&
+    Number.isFinite(rawEntry.cycleStart7dMs) &&
+    rawEntry.cycleStart7dMs > 0
+  ) {
+    base.cycleStart7dMs = Math.round(rawEntry.cycleStart7dMs);
   }
 
   const cw = Number(rawEntry.cacheWeight);
@@ -431,6 +484,7 @@ export function createCalibrationStore({ dataDir }) {
       const dur = parseDurationToMs(patch.resetIn7d);
       if (dur === 0) {
         prov.resetAt7dMs = null;
+        prov.cycleStart7dMs = null;
       } else if (dur > 0) {
         prov.resetAt7dMs = nowMs + dur;
       } else {
@@ -439,6 +493,52 @@ export function createCalibrationStore({ dataDir }) {
             ? '7d 重置时间格式无效（示例：4d 6h 或 36h）'
             : 'Invalid 7d reset duration (e.g. 4d 6h or 36h)',
         );
+      }
+    }
+
+    if (patch.cycleStart7dMs !== undefined) {
+      const cs = Number(patch.cycleStart7dMs);
+      if (patch.cycleStart7dMs === null || cs === 0) {
+        prov.cycleStart7dMs = null;
+      } else if (Number.isFinite(cs) && cs > 0) {
+        prov.cycleStart7dMs = Math.round(cs);
+      }
+    }
+
+    if (patch.markExhausted) {
+      const parsedErr = parseQuotaExhaustedError(patch.exhaustedErrorText || '', nowMs);
+      const explicitEff7 = Number(patch.exhaustedEffective7d);
+      const eff7d =
+        Number.isFinite(explicitEff7) && explicitEff7 > 0
+          ? explicitEff7
+          : Number(provUsage.effective7d || 0);
+      if (eff7d > 0) {
+        prov.limit7d = Math.max(1, Math.round(eff7d));
+        prov.calibrated7d = true;
+      } else {
+        warnings.push(
+          isZh
+            ? '暂无可校准的 7d Token 消耗记录'
+            : 'No 7d token usage available to calibrate',
+        );
+      }
+
+      const explicitReset = Number(patch.exhaustedResetAtMs);
+      const resetMs =
+        Number.isFinite(explicitReset) && explicitReset > 0 ? explicitReset : parsedErr.resetAtMs;
+      if (resetMs !== null && Number.isFinite(resetMs) && resetMs > 0) {
+        const weekMs = 7 * 86400 * 1000;
+        if (resetMs > nowMs) {
+          prov.resetAt7dMs = Math.round(resetMs);
+        } else {
+          // Reset already happened: start counting strictly from that reset timestamp and advance next reset by 7d steps
+          let latestStart = Math.round(resetMs);
+          while (latestStart + weekMs <= nowMs) {
+            latestStart += weekMs;
+          }
+          prov.cycleStart7dMs = latestStart;
+          prov.resetAt7dMs = latestStart + weekMs;
+        }
       }
     }
 

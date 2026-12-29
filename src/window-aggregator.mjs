@@ -48,12 +48,39 @@ export function aggregateProviderSnapshot({
   const calibrated5h = Boolean(config.calibrated5h);
   const calibrated7d = Boolean(config.calibrated7d);
 
+  const weekMs = 7 * 86400 * 1000;
   const cutoff5m = nowMs - 5 * 60 * 1000;
   const cutoff1h = nowMs - 3600 * 1000;
   const cutoff5h = nowMs - 5 * 3600 * 1000;
   const cutoff24h = nowMs - 24 * 3600 * 1000;
-  const cutoff7d = nowMs - 7 * 86400 * 1000;
+  const cutoff7d = nowMs - weekMs;
   const cutoffActiveSessions = nowMs - ACTIVE_SESSION_WINDOW_MS;
+
+  // Resolve rolling or anchored 7-day cycle start & next reset timestamp automatically
+  let activeCycleStart7dMs = null;
+  let effectiveResetAt7dMs =
+    typeof config.resetAt7dMs === 'number' && Number.isFinite(config.resetAt7dMs) && config.resetAt7dMs > 0
+      ? Math.round(config.resetAt7dMs)
+      : null;
+
+  if (effectiveResetAt7dMs !== null && nowMs >= effectiveResetAt7dMs) {
+    let latestStart = effectiveResetAt7dMs;
+    while (latestStart + weekMs <= nowMs) {
+      latestStart += weekMs;
+    }
+    activeCycleStart7dMs = latestStart;
+    effectiveResetAt7dMs = latestStart + weekMs;
+  } else if (
+    typeof config.cycleStart7dMs === 'number' &&
+    Number.isFinite(config.cycleStart7dMs) &&
+    config.cycleStart7dMs > 0 &&
+    config.cycleStart7dMs <= nowMs
+  ) {
+    activeCycleStart7dMs = Math.round(config.cycleStart7dMs);
+  }
+
+  const effectiveCutoff7d =
+    activeCycleStart7dMs !== null ? Math.max(cutoff7d, activeCycleStart7dMs) : cutoff7d;
 
   const acc5m = { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, effectiveTokens: 0, turns: 0 };
   const acc1h = { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, effectiveTokens: 0, turns: 0 };
@@ -111,7 +138,7 @@ export function aggregateProviderSnapshot({
       const stepEff = (step.inputTokens + step.cacheReadTokens * cacheWeight + step.outputTokens) * mult;
       const hasAnyTokens = step.inputTokens + step.cacheReadTokens + step.outputTokens > 0;
 
-      if (step.tsMs >= cutoff7d) {
+      if (step.tsMs >= effectiveCutoff7d) {
         acc7d.inputTokens += step.inputTokens;
         acc7d.cacheReadTokens += step.cacheReadTokens;
         acc7d.outputTokens += step.outputTokens;
@@ -228,13 +255,16 @@ export function aggregateProviderSnapshot({
   };
 
   const reset5h = resolveResetTimer(config.resetAt5hMs, earliest5hTsMs, 5 * 3600 * 1000);
-  const reset7d = resolveResetTimer(config.resetAt7dMs, earliest7dTsMs, 7 * 86400 * 1000);
+  const reset7d = resolveResetTimer(effectiveResetAt7dMs, earliest7dTsMs, weekMs);
 
   const window5h = {
     ...buildWindowStats(acc5h, limit5h, calibrated5h, reset5h, official5h),
     burnRatePerHour: Math.round(acc5h.effectiveTokens / 5),
   };
-  const window7d = buildWindowStats(acc7d, limit7d, calibrated7d, reset7d, official7d);
+  const window7d = {
+    ...buildWindowStats(acc7d, limit7d, calibrated7d, reset7d, official7d),
+    cycleStartAt: activeCycleStart7dMs !== null ? new Date(activeCycleStart7dMs).toISOString() : null,
+  };
 
   const mainSessions = sessionInfos.filter((s) => !s._excludedFromActive);
   const candidateBase = mainSessions.length > 0 ? mainSessions : sessionInfos;

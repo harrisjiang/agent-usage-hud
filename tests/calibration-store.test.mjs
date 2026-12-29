@@ -8,7 +8,9 @@ import {
   DEFAULT_CALIBRATION,
   PROVIDER_IDS,
   VALID_MINI_BAR_ITEMS,
+  parseQuotaExhaustedError,
 } from '../src/calibration-store.mjs';
+import { aggregateProviderSnapshot } from '../src/window-aggregator.mjs';
 
 test('falls back to defaults on missing or corrupt file and calibrates from official percentage', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-cal-'));
@@ -143,4 +145,132 @@ test('migrates v1 flat calibration into providers.gemini, manages claude/codex i
   const emptyProv = store.update({ enabledProviders: [] });
   assert.match(emptyProv.warning ?? '', /at least one|至少/i);
   assert.deepEqual(emptyProv.config.enabledProviders, ['gemini', 'claude', 'codex']);
+});
+
+test('parses 429 QUOTA_EXHAUSTED errors, calibrates limit7d from historical or current usage, and counts only turns after reset cycle start', () => {
+  const errorText = [
+    'Error: HTTP 429 Too Many Requests',
+    'Headers: {"Date":["Mon, 28 Dec 2026 02:49:50 GMT"]}',
+    '{',
+    '  "error": {',
+    '    "code": 429,',
+    '    "details": [',
+    '      {',
+    '        "@type": "type.googleapis.com/google.rpc.ErrorInfo",',
+    '        "metadata": {',
+    '          "model": "gemini-4-neon",',
+    '          "quotaResetDelay": "14h14m20.747515857s",',
+    '          "quotaResetTimeStamp": "2026-12-28T17:04:11Z"',
+    '        },',
+    '        "reason": "QUOTA_EXHAUSTED"',
+    '      }',
+    '    ],',
+    '    "message": "Quota pool exhausted. Resets in 14h14m20s."',
+    '  }',
+    '}',
+  ].join('\n');
+
+  const nowAfterReset = Date.parse('2026-12-29T03:47:00Z');
+  const parsed = parseQuotaExhaustedError(errorText, nowAfterReset);
+  assert.equal(parsed.exhaustedAtMs, Date.parse('2026-12-28T02:49:50Z'));
+  assert.equal(parsed.resetAtMs, Date.parse('2026-12-28T17:04:11Z'));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hud-cal-exhausted-'));
+  const store = createCalibrationStore({ dataDir: dir });
+
+  // Case A: Pasting a 429 whose resetAtMs is already in the past -> sets cycleStart7dMs = resetAtMs and rolls resetAt7dMs forward 7d
+  const resPast = store.update(
+    {
+      provider: 'gemini',
+      markExhausted: true,
+      exhaustedErrorText: errorText,
+      exhaustedEffective7d: 65_319_404,
+    },
+    { nowMs: nowAfterReset, providers: { gemini: { effective5h: 0, effective7d: 58_818_851 } } },
+  );
+  assert.equal(resPast.warning, null);
+  assert.equal(resPast.config.providers.gemini.limit7d, 65_319_404);
+  assert.equal(resPast.config.providers.gemini.calibrated7d, true);
+  assert.equal(resPast.config.providers.gemini.cycleStart7dMs, Date.parse('2026-12-28T17:04:11Z'));
+  assert.equal(
+    resPast.config.providers.gemini.resetAt7dMs,
+    Date.parse('2026-12-28T17:04:11Z') + 7 * 86400 * 1000,
+  );
+
+  // Window aggregator MUST only count turns after cycleStart7dMs
+  const snap = aggregateProviderSnapshot({
+    provider: 'gemini',
+    nowMs: nowAfterReset,
+    config: resPast.config.providers.gemini,
+    conversations: [
+      {
+        convId: 'c1',
+        steps: [
+          // Before reset -> excluded from current 7d cycle!
+          {
+            inputTokens: 50_000_000,
+            cacheReadTokens: 0,
+            outputTokens: 0,
+            tsMs: Date.parse('2026-12-27T05:00:00Z'),
+            model: 'gemini-4-neon',
+            family: 'neon',
+          },
+          // After reset -> included!
+          {
+            inputTokens: 3_000_000,
+            cacheReadTokens: 0,
+            outputTokens: 400_000,
+            tsMs: Date.parse('2026-12-29T02:00:00Z'),
+            model: 'gemini-4-neon',
+            family: 'neon',
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(snap.window7d.effectiveTokens, 3_400_000);
+  assert.equal(snap.window7d.turns, 1);
+  assert.equal(snap.window7d.quotaPct, 5.2);
+  assert.equal(snap.window7d.cycleStartAt, '2026-12-28T17:04:11.000Z');
+
+  // Case B: Future reset auto-rolls cycleStart7dMs once nowMs >= resetAt7dMs
+  const futureResetSnap = aggregateProviderSnapshot({
+    provider: 'gemini',
+    nowMs: Date.parse('2027-01-05T02:00:00Z'),
+    config: resPast.config.providers.gemini,
+    conversations: [
+      {
+        convId: 'c2',
+        steps: [
+          {
+            inputTokens: 3_400_000,
+            cacheReadTokens: 0,
+            outputTokens: 0,
+            tsMs: Date.parse('2026-12-29T02:00:00Z'),
+            model: 'gemini-4-neon',
+            family: 'neon',
+          },
+          {
+            inputTokens: 500_000,
+            cacheReadTokens: 0,
+            outputTokens: 0,
+            tsMs: Date.parse('2027-01-05T01:00:00Z'),
+            model: 'gemini-4-neon',
+            family: 'neon',
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(futureResetSnap.window7d.effectiveTokens, 500_000);
+  assert.equal(futureResetSnap.window7d.cycleStartAt, '2027-01-04T17:04:11.000Z');
+
+  // Case C: Clicking Mark Exhausted right now with NO text calibrates to current effective7d
+  const resNow = store.update(
+    { provider: 'claude', markExhausted: true },
+    { nowMs: nowAfterReset, providers: { claude: { effective5h: 0, effective7d: 12_345_678 } } },
+  );
+  assert.equal(resNow.warning, null);
+  assert.equal(resNow.config.providers.claude.limit7d, 12_345_678);
+  assert.equal(resNow.config.providers.claude.calibrated7d, true);
 });
